@@ -43,8 +43,29 @@ echo "gcov:     $gcov"
 
 # lib/ and src/ only. The test servers and libtests compile their own copies of
 # some lib/curlx sources, which would count as covered without curl running.
-find "$bld/lib" "$bld/src" -name '*.gcda' > cov-files.txt
+top="$PWD"
+find "$top/$bld/lib" "$top/$bld/src" -name '*.gcda' > cov-files.txt
 echo "gcda files: $(wc -l < cov-files.txt)"
+if [ ! -s cov-files.txt ]; then
+  echo "gcno files: $(find "$top/$bld" -name '*.gcno' | wc -l)"
+  echo "running curl once to see why:"
+  "$top/$bld/src/curl" --disable --version
+  find "$top" -name '*.gcda' | head
+  "$cc" --coverage -### -x c /dev/null -o cov-probe 2>&1 | tail -n 1
+fi
+
+# gcov prints nothing for a source file it cannot open, and the paths can be
+# relative to the directory where the compiler ran.
+compile_dir() {
+  if [ -f "$top/$bld/CMakeCache.txt" ]; then
+    echo "$top/$bld"
+  else
+    case "$1" in
+      "$top/$bld/lib/"*) echo "$top/$bld/lib" ;;
+      *) echo "$top/$bld/src" ;;
+    esac
+  fi
+}
 
 # Keep the 'Source:' headers, the function lines and the executable lines, and
 # drop the source text.
@@ -67,14 +88,16 @@ fi
   echo "#tests=$COV_TESTS"
   echo "#pytest=$COV_PYTEST"
   while read -r f; do
+    cd "$(compile_dir "$f")" || exit 1
     if [ "$has_stdout" = 1 ]; then
-      $gcov -b -t "$f" 2>>cov-errors.txt | filter
+      $gcov -b -t "$f" 2>>"$top/cov-errors.txt" | filter
     else
-      f="$PWD/$f"
-      rm -rf cov-tmp && mkdir cov-tmp
-      (cd cov-tmp && $gcov -b -p "$f" >/dev/null 2>>../cov-errors.txt
-       cat ./*.gcov 2>/dev/null) | filter
+      rm -f ./*.gcov
+      $gcov -b -p "$f" >/dev/null 2>>"$top/cov-errors.txt"
+      cat ./*.gcov 2>/dev/null | filter
+      rm -f ./*.gcov
     fi
+    cd "$top" || exit 1
   done < cov-files.txt
 } > cov.txt
 
@@ -87,7 +110,7 @@ lines="$(grep -c '^[0-9]' cov.txt)"
 echo "executed line records: $lines"
 gzip -9 -f cov.txt
 ls -l cov.txt.gz
-if [ "$lines" = 0 ]; then
-  echo "::error::no coverage data was produced"
+if [ "$lines" -lt 1000 ]; then
+  echo "::error::no usable coverage data was produced"
   exit 1
 fi

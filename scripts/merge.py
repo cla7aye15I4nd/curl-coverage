@@ -147,6 +147,9 @@ def main():
                     entry = funcs[path].setdefault(fn, [num, 0])
                     entry[0] = min(entry[0], num)
                     entry[1] += called
+            if not hits:
+                print(f"{meta.get('label', root)}: no usable data")
+                continue
             seen_by.update(hits)
             job_hits[meta['label']] = hits
             jobs.append((meta, len(hits), total))
