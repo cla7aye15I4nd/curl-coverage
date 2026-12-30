@@ -334,6 +334,24 @@ def windows(curl):
     return out
 
 
+# OpenBSD skips the destructors of a program linked with LibreSSL, and clang
+# writes the gcov data in one. Write it from atexit() instead.
+OPENBSD_GCOV = """\
+if [ "${MATRIX_OS}" = 'openbsd' ]; then
+  cat > "$HOME/cov-exit.c" <<'EOF'
+#include <stdlib.h>
+void __gcov_dump(void);
+__attribute__((constructor)) static void cov_exit(void)
+{
+  atexit(__gcov_dump);
+}
+EOF
+  "${CC}" -fPIC -c "$HOME/cov-exit.c" -o "$HOME/cov-exit.o"
+  export LDFLAGS="${LDFLAGS} $HOME/cov-exit.o"
+fi
+"""
+
+
 def bsd(curl):
     wf = load(curl, 'non-native.yml')
     job = wf['jobs']['cross']
@@ -350,6 +368,8 @@ def bsd(curl):
     vm = step_named(job, 'setup VM')
     vm['with']['environment_variables'] += \
         ' CFLAGS LDFLAGS COV_LABEL COV_TESTS COV_PYTEST'
+    configure = step_named(job, 'configure')
+    configure['run'] = OPENBSD_GCOV + configure['run']
     collect(job, '${{ matrix.cov }}')
     return {'bsd': job}
 

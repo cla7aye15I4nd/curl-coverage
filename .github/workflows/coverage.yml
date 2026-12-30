@@ -3355,6 +3355,18 @@ jobs:
         autoreconf -fi
     - name: configure
       run: |
+        if [ "${MATRIX_OS}" = 'openbsd' ]; then
+          cat > "$HOME/cov-exit.c" <<'EOF'
+        #include <stdlib.h>
+        void __gcov_dump(void);
+        __attribute__((constructor)) static void cov_exit(void)
+        {
+          atexit(__gcov_dump);
+        }
+        EOF
+          "${CC}" -fPIC -c "$HOME/cov-exit.c" -o "$HOME/cov-exit.o"
+          export LDFLAGS="${LDFLAGS} $HOME/cov-exit.o"
+        fi
         if [ "${MATRIX_BUILD}" = 'cmake' ]; then
           cmake -B bld -G Ninja -DCMAKE_INSTALL_PREFIX="$HOME"/curl-install \
             -DCMAKE_C_COMPILER="${CC}" \
